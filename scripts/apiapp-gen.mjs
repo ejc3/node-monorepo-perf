@@ -127,6 +127,11 @@ const LAZY_FEATURE_PCT = numOpt("lazy-feature-pct", "0", 0, 45);
 const LAZY_CORE_SITE_PCT = numOpt("lazy-core-site-pct", "0", 0, 100);
 const LAZY_EXTRA_MEDIAN = numOpt("lazy-extra-median", "15", 1);
 const LAZY_EXTRA_P90 = numOpt("lazy-extra-p90", "60", 1);
+// COMPUTED_READS server modules (default 0, at most a tenth of them), evenly spaced through the
+// lowest tenth of the library that most routes reach, read a file whose path is built at runtime,
+// as code that loads a fixture or a template by name does. Output tracing can't resolve such a
+// path, so it traces every file the path could name into each route that reaches the module.
+const COMPUTED_READS = numOpt("computed-reads", "0", 0);
 const JOBS = numOpt("jobs", scaled(87), 0);
 const BABEL_PCT = numOpt("babel-pct", "4", 0, 100); // modules the Babel rule matches
 const REACT_COMPILER = onOff("react-compiler", "on");
@@ -218,6 +223,17 @@ const lib = (i) => `m${pad(i, wM)}`;
 const dom = (d) => `d${pad(d, wD)}`;
 const clientCount = Math.round((MODULES * CLIENT_PCT) / 100);
 const serverCount = MODULES - clientCount;
+const readerSpan = Math.ceil(serverCount / 10);
+if (COMPUTED_READS > readerSpan) {
+  console.error(
+    `--computed-reads must be at most ${readerSpan}, a tenth of the ${serverCount} server modules (got ${COMPUTED_READS})`,
+  );
+  process.exit(1);
+}
+const readerCount = COMPUTED_READS;
+const readers = new Set(
+  Array.from({ length: readerCount }, (_, k) => 1 + Math.floor((k * readerSpan) / readerCount)),
+);
 const ui = (i) => `k${pad(i, wM)}`;
 const domainOf = (i) => ((i - 1) % DOMAINS) + 1;
 const libPath = (i) => `src/lib/${dom(domainOf(i))}/${lib(i)}`;
@@ -404,10 +420,26 @@ for (let i = 1; i <= serverCount; i++) {
     return domainOf(j) === domainOf(i) ? `./${lib(j)}` : rel;
   };
   const cats = catalogsOf.get(i) || [];
+  const reads = readers.has(i);
   const imports = [
+    ...(reads
+      ? [`import { readFileSync } from "node:fs";`, `import { join } from "node:path";`]
+      : []),
     ...deps.map((d) => `import { ${libCall(d)} } from "${from(d)}";`),
     ...cats.map((c) => `import { catalog${c}Lookup } from "../catalog/c${c}";`),
   ].join("\n");
+  // the path comes from the input, so the build can't know it
+  const readFn = reads
+    ? `function ${tag}_read(input: { id: string }[]): number {
+  try {
+    return readFileSync(join(process.cwd(), "src", ...input.map((r) => r.id)), "utf8").length;
+  } catch {
+    return 0;
+  }
+}
+
+`
+    : "";
   // the entry calls every static dependency and loads every import() target (using its
   // namespace, so no export is shaken out), so the whole reachable library lands in the routes
   // that reach this module. It does not call a lazy target's entry: lazy edges form cycles.
@@ -415,11 +447,12 @@ for (let i = 1; i <= serverCount; i++) {
     ...deps.map((d) => `(await ${libCall(d)}([])).total`),
     ...lazy.map((d) => `Object.keys(await import("${from(d)}")).length`),
     ...cats.map((c) => `(catalog${c}Lookup("c${c}.${i}")?.weight ?? 0)`),
+    ...(reads ? [`${tag}_read(input)`] : []),
   ];
   const babel = chance(BABEL_PCT) ? `// @babel-marker\n` : "";
   const overhead = deps.length + cats.length + (babel ? 1 : 0) + 1;
   const { text } = body(tag, sizeOf(), { deps: uses.join(" + "), overhead });
-  emit(`${libPath(i)}.ts`, `${babel}${imports}\n\n${text}`);
+  emit(`${libPath(i)}.ts`, `${babel}${imports}\n\n${readFn}${text}`);
 }
 
 // --- src/lib/catalog: large generated tables ----------------------------------------------
@@ -787,6 +820,7 @@ const summary = {
     lazyCoreSitePct: LAZY_CORE_SITE_PCT,
     lazyExtraMedian: LAZY_EXTRA_MEDIAN,
     lazyExtraP90: LAZY_EXTRA_P90,
+    ...(readerCount ? { computedReads: readerCount } : {}),
     jobs: JOBS,
     babelPct: BABEL_PCT,
     reactCompiler: REACT_COMPILER,
