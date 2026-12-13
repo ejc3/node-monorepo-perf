@@ -132,6 +132,15 @@ const LAZY_EXTRA_P90 = numOpt("lazy-extra-p90", "60", 1);
 // as code that loads a fixture or a template by name does. Output tracing can't resolve such a
 // path, so it traces every file the path could name into each route that reaches the module.
 const COMPUTED_READS = numOpt("computed-reads", "0", 0);
+const clientCount = Math.round((MODULES * CLIENT_PCT) / 100);
+const serverCount = MODULES - clientCount;
+const readerSpan = Math.ceil(serverCount / 10);
+if (COMPUTED_READS > readerSpan) {
+  console.error(
+    `--computed-reads must be at most ${readerSpan}, a tenth of the ${serverCount} server modules (got ${COMPUTED_READS})`,
+  );
+  process.exit(1);
+}
 const JOBS = numOpt("jobs", scaled(87), 0);
 const BABEL_PCT = numOpt("babel-pct", "4", 0, 100); // modules the Babel rule matches
 const REACT_COMPILER = onOff("react-compiler", "on");
@@ -221,15 +230,6 @@ const wM = String(MODULES).length;
 const wD = String(DOMAINS).length;
 const lib = (i) => `m${pad(i, wM)}`;
 const dom = (d) => `d${pad(d, wD)}`;
-const clientCount = Math.round((MODULES * CLIENT_PCT) / 100);
-const serverCount = MODULES - clientCount;
-const readerSpan = Math.ceil(serverCount / 10);
-if (COMPUTED_READS > readerSpan) {
-  console.error(
-    `--computed-reads must be at most ${readerSpan}, a tenth of the ${serverCount} server modules (got ${COMPUTED_READS})`,
-  );
-  process.exit(1);
-}
 const readerCount = COMPUTED_READS;
 const readers = new Set(
   Array.from({ length: readerCount }, (_, k) => 1 + Math.floor((k * readerSpan) / readerCount)),
