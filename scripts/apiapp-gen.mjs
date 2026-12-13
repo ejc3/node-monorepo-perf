@@ -379,7 +379,10 @@ const targetPool = pickDistinct(Math.min(LAZY_TARGETS, serverCount - 10), () => 
 const lazyOf = new Map();
 // a small app (ten server modules or fewer) has no targets, and so no lazy sites
 for (let k = 0; targetPool.length && k < LAZY_SITES; k++) {
-  const site = LAZY_CORE_SITE_PCT > 0 && chance(LAZY_CORE_SITE_PCT) ? zipf(serverCount) : serverCount + 1 - zipf(serverCount);
+  const site =
+    LAZY_CORE_SITE_PCT > 0 && chance(LAZY_CORE_SITE_PCT)
+      ? zipf(serverCount)
+      : serverCount + 1 - zipf(serverCount);
   const picks = pickDistinct(LAZY_PER_SITE, () => targetPool[randInt(0, targetPool.length - 1)]);
   lazyOf.set(
     site,
