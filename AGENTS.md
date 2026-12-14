@@ -575,10 +575,12 @@ run and A/B logs go to `bench/raw/turbopack-gym/` (gitignored; `GYM_RESULTS` ove
   `--lazy-feature-pct` makes that share of the targets "feature" modules in the upper half
   with many extra imports from anywhere below them. `--lazy-core-site-pct` draws that share
   of the `import()` sites from the shared core instead, so each target is reached from many
-  routes. A server module's entry runs its
-  functions and its static dependencies' entries once per process and loads its
-  `import()` targets without calling them, so nothing is tree-shaken and a full build's
-  prerender finishes. A job registry loads 87 jobs with `import()`;
+  routes. `--computed-reads` (at most a tenth of the server modules) gives that many
+  shared-core server modules a file read whose path is built at runtime under `src/`, so
+  output tracing adds every file under `src/` to the trace of each route that reaches one.
+  A server module's entry runs its functions and its static dependencies' entries once per
+  process and loads its `import()` targets without calling them, so nothing is tree-shaken
+  and a full build's prerender finishes. A job registry loads 87 jobs with `import()`;
   `--babel-pct` files carry a pragma that a content-gated `babel-loader` rule matches. The
   `next.config` turns on React Compiler, browser and server source maps, standalone output
   and nested async chunking (each takes `on` or `off`, e.g. `--server-source-maps off`) and
