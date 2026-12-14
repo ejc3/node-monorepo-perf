@@ -31,18 +31,27 @@ const ALLOWED = [
   ["/node_modules/", "a package path yarn prints relative to its zip filesystem root"],
 ];
 
-// An absolute path: a "/" that does not continue a word, URL, glob or relative path,
-// followed by at least one "segment/" — so "a/b", "https://host/x", "bundled:///libs/x",
-// "packages/*/src/index.ts", "(group)/docs/page.tsx" and "<pkg>/lib/x.js" are not
-// candidates, and "/x/y" is.
-const ABS = /(?<![A-Za-z0-9._~:/@+*)\]>}-])\/(?:[A-Za-z0-9._@+-]+\/)+[A-Za-z0-9._@+-]*/g;
+// Scope: a lint over what this repository's benches write, POSIX paths in JSON keys and
+// string values. Windows paths and single-segment paths ("/x") are outside it.
+//
+// An absolute path: a "/" that does not continue a word, glob or relative path, followed
+// by at least one "segment/" — so "a/b", "packages/*/src/index.ts", "(group)/docs/page.tsx"
+// and "<pkg>/lib/x.js" are not candidates, and "/x/y", "PATH=/a/b:/c/d" and "file:/x/y"
+// are. A URL's "//" never starts a candidate ("https://host/x", "bundled:///libs/x"):
+// the first "/" is followed by another "/", not a segment, and the rest follow a "/".
+const ABS = /(?<![A-Za-z0-9._~/@+*)\]>}-])\/(?:[A-Za-z0-9._@+-]+\/)+[A-Za-z0-9._@+-]*/g;
+
+// A prefix allows itself and what lies under it, never a sibling that merely starts
+// with the same characters ("/home/ubuntu" does not allow "/home/ubuntu2/x").
+const allowed = (p) =>
+  ALLOWED.some(([prefix]) => {
+    const dir = prefix.replace(/\/+$/, "");
+    return p === dir || p.startsWith(`${dir}/`);
+  });
 
 export function unlistedPaths(text) {
   const out = [];
-  for (const m of text.matchAll(ABS)) {
-    const p = m[0];
-    if (!ALLOWED.some(([prefix]) => p.startsWith(prefix))) out.push(p);
-  }
+  for (const m of text.matchAll(ABS)) if (!allowed(m[0])) out.push(m[0]);
   return out;
 }
 
@@ -50,10 +59,46 @@ function strings(value, at, visit) {
   if (typeof value === "string") visit(value, at);
   else if (Array.isArray(value)) value.forEach((v, i) => strings(v, `${at}[${i}]`, visit));
   else if (value && typeof value === "object")
-    for (const [k, v] of Object.entries(value)) strings(v, at ? `${at}.${k}` : k, visit);
+    for (const [k, v] of Object.entries(value)) {
+      const here = at ? `${at}.${k}` : k;
+      visit(k, `${here} (key)`);
+      strings(v, here, visit);
+    }
+}
+
+// --selftest: strings the scan must flag (true) or pass (false).
+const SELFTEST = [
+  ["/mnt/work/tools/bin/pnpm-tip", true],
+  ["PATH=/usr/bin:/mnt/work/tools/bin", true],
+  ["error at file:/mnt/work/x/y.js", true],
+  ["/home/ubuntu2/build/pnpm", true],
+  ["/mnt/fcvm-btrfs-old/job/tool", true],
+  ["/mnt/fcvm-btrfs/x/y", false],
+  ["/home/ubuntu/x/y", false],
+  ["https://host/a/b", false],
+  ["bundled:///libs/x/y", false],
+  ["packages/*/src/index.ts", false],
+  ["12:34/56/78", false],
+];
+
+function selftest() {
+  const bad = SELFTEST.filter(([s, flag]) => unlistedPaths(s).length > 0 !== flag);
+  const keyHits = [];
+  strings({ files: { "/mnt/work/job/a.js": true } }, "", (s, at) => {
+    if (unlistedPaths(s).length) keyHits.push(at);
+  });
+  if (keyHits.length !== 1) bad.push(["object key /mnt/work/job/a.js", true]);
+  for (const [s, flag] of bad)
+    console.error(`selftest: ${JSON.stringify(s)} should ${flag ? "" : "not "}be flagged`);
+  if (bad.length) process.exit(1);
+  console.log(`record paths selftest: ${SELFTEST.length + 1} cases pass`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  if (process.argv[2] === "--selftest") {
+    selftest();
+    process.exit(0);
+  }
   const args = process.argv.slice(2);
   const files = args.length
     ? args

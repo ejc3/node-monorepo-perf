@@ -72,7 +72,7 @@ figures: ## Render the mechanism figures (sliced gate, blast radius, O(repo) vs 
 	node scripts/figures.mjs
 
 check-records: ## Fail if a bench record names a filesystem location outside the documented ones
-	node scripts/check-record-paths.mjs
+	node scripts/check-record-paths.mjs --selftest && node scripts/check-record-paths.mjs
 
 fleet-verify: ## Recompute the generated tree's graph metrics vs the fleet targets -> bench/fleet-shape.json
 	node scripts/fleet-shape-verify.mjs --expect fleet

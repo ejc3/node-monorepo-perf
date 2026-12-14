@@ -1158,8 +1158,12 @@ Shared helpers the bench scripts import rather than run directly:
   string in every `bench/*.json` is scanned for absolute paths; one outside the script's
   `ALLOWED` list (the documented default work mount, device nodes, OS temp scaffolds and
   package paths inside verbatim tool output, the default home target, system binaries, the
-  container mount; each entry carries its reason) fails the run with the file, field and
-  path. `charts.yml` runs it first, on every `bench/*.json` change.
+  container mount; each entry carries its reason, and allows itself and what lies under it,
+  never a sibling with the same leading characters) fails the run with the file, field and
+  path; object keys are scanned too. Its scope is what this repository's benches write:
+  POSIX paths in JSON keys and string values. `--selftest` pins the flagged and passed
+  forms; `charts.yml` runs the selftest and then the scan first, on every `bench/*.json`
+  change.
 - `scripts/clean-state.mjs`: the worktree reset + the startup guard the
   generate-and-measure benches share. `ensureCleanState(root)`: restores any tracked file left
   patched (from its `*.bench.bak`) AFTER refusing if another bench is already running in this

@@ -377,11 +377,17 @@ const relToWork = (p) => {
   if (typeof p !== "string" || !isAbsolute(p)) return p;
   for (const root of workRoots()) {
     const r = relative(root, p);
-    if (r && !r.startsWith("..") && !isAbsolute(r)) return r;
+    if (r && r !== ".." && !r.startsWith("../") && !isAbsolute(r)) return r;
   }
   return `<outside-work>/${basename(p)}`;
 };
-const stripWork = (text) => workRoots().reduce((t, root) => t.replaceAll(`${root}/`, ""), text);
+// WORK is removed only where it starts a path, never from inside a longer one.
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const stripWork = (text) =>
+  workRoots().reduce(
+    (t, root) => t.replace(new RegExp(`(?<![^\\s'"\`(\\[])${escapeRe(root)}/`, "g"), ""),
+    text,
+  );
 
 function flowCheck(label) {
   flowStop(); // one-shot check spawns its own fresh server — no warm carryover
